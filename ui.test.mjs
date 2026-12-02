@@ -43,3 +43,23 @@ test('CSV + uploaded HTML + Gmail + review/send, and sender switching clears con
  $('consent').checked=true;$('consent').dispatchEvent(new dom.window.Event('change'));$('send-campaign').click();
  assert.match($('toast').textContent,/No new recipients/);assert.equal(requests.filter(r=>r.url.includes('messages/send')).length,1);
 });
+
+test('volunteer CSV auto-maps events and personalizes subject, body, and recipient previews',async()=>{
+ $('to-template').click();
+ await upload('csv-file','volunteers.csv','gmail,Event name,Volunteer Name,Location of the event happend\npriya@example.com,Beach Cleanup,Priya,Chennai\narun@example.com,Tree Planting,Arun,Coimbatore');
+ assert.equal($('name-column').value,'volunteer_name');assert.equal($('email-column').value,'gmail');
+ assert.equal($('location-column').value,'location_of_the_event_happend');assert.equal($('event-column').value,'event_name');
+ assert.match($('audience-body').textContent,/Beach Cleanup/);assert.match($('audience-body').textContent,/Coimbatore/);
+ $('subject').value='Thank you for {{event_name}}, {{volunteer_name}}';
+ await upload('template-file','volunteer-thanks.txt','Dear {{volunteer_name}}, thank you for {{event_name}} in {{event_location}}.');
+ assert.equal($('preview-subject').textContent,'Thank you for Beach Cleanup, Priya');
+ assert.equal($('preview-body').textContent,'Dear Priya, thank you for Beach Cleanup in Chennai.');
+ $('preview-recipient').value='1';$('preview-recipient').dispatchEvent(new dom.window.Event('change'));
+ assert.equal($('preview-to').textContent,'arun@example.com');assert.match($('preview-body').textContent,/Tree Planting in Coimbatore/);
+ $('subject').focus();$('subject').setSelectionRange($('subject').value.length,$('subject').value.length);
+ document.querySelector('[data-insert="event_location"]').click();assert.match($('subject').value,/{{event_location}}$/);
+ $('location-column').value='';$('location-column').dispatchEvent(new dom.window.Event('change'));
+ assert.equal($('template-warning').hidden,false);assert.match($('template-warning').textContent,/event_location/);
+ $('location-column').value='location_of_the_event_happend';$('location-column').dispatchEvent(new dom.window.Event('change'));
+ assert.equal($('template-warning').hidden,true);
+});

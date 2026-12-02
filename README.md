@@ -29,3 +29,7 @@ npm test
 ```
 
 Serve `dist/` with an HTTP static server. Build bundles Microsoft MSAL and DOMPurify locally so Vercel serves those libraries with your app. The committed bundle permits static hosting as well. Unit and DOM-based UI tests use mocked provider responses; they do not prove live mailbox access or send actual email.
+
+## Volunteer event mail merge
+
+CSV headers `Volunteer Name`, `Location of the event happend`, `Event name`, and `gmail` are recognized automatically. Use `{{volunteer_name}}`, `{{event_location}}`, `{{event_name}}`, and `{{email}}` in the subject or template. The editor provides insert buttons, four column mappings, and per-volunteer previews. Downloadable CSV and template examples are in `dist/examples/`.

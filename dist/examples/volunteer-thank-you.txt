@@ -1,0 +1,10 @@
+Dear {{volunteer_name}},
+
+Thank you for volunteering at {{event_name}} in {{event_location}}.
+
+Your time, effort, and enthusiasm made a real difference. We truly appreciate your contribution to the event.
+
+We look forward to volunteering with you again!
+
+Warm regards,
+The Organizing Team

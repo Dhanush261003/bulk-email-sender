@@ -63,3 +63,28 @@ An example is included in `dist/examples/thank-you.html` and can also be downloa
 ## Local development and verification
 
 Use Node.js 24.x, then `npm ci`, `npm run build`, and `npm test`. Serve `dist/` with a static server. Register the exact local origin/SPA redirect separately to test real OAuth. Offline tests mock provider responses and never send live email.
+
+## Volunteer and event CSV format
+
+Your CSV can contain these exact headers (column order does not matter):
+
+```csv
+Volunteer Name,Location of the event happend,Event name,gmail
+Priya Sharma,Chennai,Beach Cleanup,priya@example.com
+Arun Kumar,Coimbatore,Tree Planting,arun@example.com
+```
+
+The upload screen recognizes these headers automatically. `Location of the event happened`, `Event Location`, `Location`, and `Venue` are also recognized. If your headers differ, use the four column selectors to map volunteer name, email, event name, and event location.
+
+Use these short placeholders in your subject or an uploaded HTML/TXT template:
+
+| CSV value | Placeholder |
+| --- | --- |
+| Volunteer Name | `{{volunteer_name}}` (also `{{name}}`) |
+| Location of the event happend | `{{event_location}}` |
+| Event name | `{{event_name}}` |
+| gmail | `{{email}}` (also `{{gmail}}`) |
+
+For example: `Dear {{volunteer_name}}, thank you for volunteering at {{event_name}} in {{event_location}}.` Each row produces its own personalized message. Click the field buttons to insert placeholders in the last-focused subject/message field. Other normalized CSV headers are available as field buttons too. A blank value for a field used by your template blocks sending until corrected.
+
+Examples are included in `dist/examples/volunteers.csv`, `dist/examples/volunteer-thank-you.txt`, and `dist/examples/thank-you.html`. This works for both Gmail and Microsoft 365 senders. Existing name/email-only CSVs still work with templates using only those fields.

@@ -30,14 +30,24 @@ export function parseCSV(text) {
   return { headers, rows };
 }
 export const validEmail = email => /^[^\s@<>,";\r\n]+@[^\s@<>,";\r\n]+\.[^\s@<>,";\r\n]+$/.test(email);
-export function buildAudience(csv, nameKey, emailKey) {
+export function inferColumns(headers) {
+  const choose = aliases => aliases.find(key => headers.includes(key)) || '';
+  return {
+    name: choose(['volunteer_name','name','full_name','fullname','first_name']) || headers[0],
+    email: choose(['gmail','email','email_address','emailaddress','e-mail']) || headers[1] || headers[0],
+    event: choose(['event_name','event','name_of_the_event']),
+    location: choose(['event_location','location_of_the_event_happend','location_of_the_event_happened','location_of_the_event','location','venue'])
+  };
+}
+export function buildAudience(csv, nameKey, emailKey, eventKey = inferColumns(csv.headers).event, locationKey = inferColumns(csv.headers).location) {
   const seen = new Set();
   return csv.rows.map((values, i) => {
     const data = Object.fromEntries(csv.headers.map((h, n) => [h, values[n]]));
     const name = (data[nameKey] || '').trim(), email = (data[emailKey] || '').trim();
     let status = !validEmail(email) ? 'Invalid email' : !name ? 'Missing name' : seen.has(email.toLowerCase()) ? 'Duplicate' : 'Ready';
     if (status === 'Ready') seen.add(email.toLowerCase());
-    return { id: i, name, email, data: { ...data, name, email }, status };
+    const eventName = (data[eventKey] || '').trim(), eventLocation = (data[locationKey] || '').trim();
+    return { id: i, name, email, data: { ...data, name, volunteer_name:name, email, gmail:email, event_name:eventName, event_location:eventLocation }, status };
   });
 }
 export function mergeTemplate(template, data) {

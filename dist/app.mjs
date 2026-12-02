@@ -1,4 +1,4 @@
-import {parseCSV, buildAudience, mergeTemplate, missingFields} from './core.mjs';
+import {parseCSV, buildAudience, inferColumns, mergeTemplate, missingFields} from './core.mjs';
 import {renderMessage,previewDocument} from './template.mjs';
 import {connectMicrosoft,clearMicrosoftSession,sendEmail,providerNames} from './providers.mjs';
 const $ = id => document.getElementById(id);
@@ -8,8 +8,9 @@ function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value
 const defaultTemplate = {name:'A heartfelt thank you',subject:$('subject').value,body:$('body').value,format:'text'};
 let templates = readSaved('letterly-templates', [defaultTemplate]);
 if (!Array.isArray(templates)) templates = [defaultTemplate];
-let csv = parseCSV('name,email\nAlex Morgan,alex.morgan@example.com\nPriya Sharma,priya.sharma@example.com\nJames Wilson,james.wilson@example.com\nSofia Chen,sofia.chen@example.com\nNoah Williams,noah.williams@example.com');
-let audience = buildAudience(csv,'name','email'), sample = true, fileName = '', currentStep = 0;
+let csv = parseCSV('Volunteer Name,Location of the event happend,Event name,gmail\nAlex Morgan,Chennai,Beach Cleanup,alex.morgan@example.com\nPriya Sharma,Coimbatore,Tree Planting,priya.sharma@example.com\nJames Wilson,Madurai,Food Distribution,james.wilson@example.com\nSofia Chen,Chennai,Beach Cleanup,sofia.chen@example.com\nNoah Williams,Salem,Community Outreach,noah.williams@example.com');
+let audience = buildAudience(csv,'volunteer_name','gmail'), sample = true, fileName = '', currentStep = 0;
+let insertionTarget='body';
 let activeProvider='gmail', sending=false, stop=false, toastTimer, connecting=false;
 const sessions={gmail:null,microsoft:null};
 const activeSession=()=>sessions[activeProvider];
@@ -41,10 +42,16 @@ function renderAudience() {
  $('ready-count').textContent=ready+' ready';
  $('file-label').textContent=sample?'Sample audience · replace with your CSV':fileName || 'No file uploaded';
  $('table-footer-text').textContent=sample?'Showing 5 sample recipients':`${audience.length} rows · ${ready} ready · ${audience.length-ready} excluded`;
- $('audience-body').innerHTML=audience.length?audience.map((p,i)=>`<tr><td class="check-cell"><span class="static-check">${p.status==='Ready'?'✓':'–'}</span></td><td class="name-cell"><span class="avatar avatar-${i%5}">${esc(p.name.split(/\s+/).map(s=>s[0]).slice(0,2).join(''))}</span>${esc(p.name||'No name')}</td><td>${esc(p.email||'No email')}</td><td><span class="status-badge ${p.status==='Ready'?'':'issue'}">${esc((p.status==='Ready'?deliveries.get(p.email.toLowerCase())?.status:null)||p.status)}</span></td></tr>`).join(''):'<tr><td colspan="4" class="empty-state">Your people belong here. Upload a CSV to get started.</td></tr>';
+ $('audience-body').innerHTML=audience.length?audience.map((p,i)=>`<tr><td class="check-cell"><span class="static-check">${p.status==='Ready'?'✓':'–'}</span></td><td class="name-cell"><span class="avatar avatar-${i%5}">${esc(p.name.split(/\s+/).map(s=>s[0]).slice(0,2).join(''))}</span>${esc(p.name||'No name')}</td><td>${esc(p.data.event_name||'—')}</td><td>${esc(p.data.event_location||'—')}</td><td>${esc(p.email||'No email')}</td><td><span class="status-badge ${p.status==='Ready'?'':'issue'}">${esc((p.status==='Ready'?deliveries.get(p.email.toLowerCase())?.status:null)||p.status)}</span></td></tr>`).join(''):'<tr><td colspan="6" class="empty-state">Your people belong here. Upload a CSV to get started.</td></tr>';
  $('preview-recipient').innerHTML=readyPeople().map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
  $('audience-check').textContent=!sample&&ready?'✓':'';
- renderPreview();
+ renderFieldButtons();renderPreview();
+}
+function renderFieldButtons(){
+ const common=[['volunteer_name','Volunteer name'],['event_name','Event name'],['event_location','Event location'],['email','Email']];
+ const known=new Set(common.map(([key])=>key));
+ const extra=(csv?.headers||[]).filter(key=>!known.has(key)&&key!=='name'&&key!=='gmail').map(key=>[key,key.replace(/_/g,' ')]);
+ $('merge-fields').innerHTML=[...common,...extra].map(([key,label])=>`<button class="chip" data-insert="${esc(key)}" title="{{${esc(key)}}}">+ ${esc(label)}</button>`).join('');
 }
 function renderPreview() {
  const person=readyPeople().find(p=>String(p.id)===$('preview-recipient').value)||readyPeople()[0];
@@ -103,14 +110,14 @@ async function importCSV(file) {
  if(file.size>2*1024*1024)throw Error('Choose a CSV smaller than 2 MB.');
  const parsed=parseCSV(await file.text());
  csv=parsed; fileName=file.name;sample=false;deliveries.clear();$('consent').checked=false;
- const nameKey=csv.headers.find(h=>['name','full_name','fullname','first_name'].includes(h))||csv.headers[0];
- const emailKey=csv.headers.find(h=>['email','gmail','email_address','emailaddress','e-mail'].includes(h))||csv.headers[1]||csv.headers[0];
- for(const id of ['name-column','email-column'])$(id).innerHTML=csv.headers.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join('');
+ const detected=inferColumns(csv.headers),nameKey=detected.name,emailKey=detected.email;
+ for(const id of ['name-column','email-column','event-column','location-column'])$(id).innerHTML=(id==='event-column'||id==='location-column'?'<option value="">Not included</option>':'')+csv.headers.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join('');
+ $('event-column').value=detected.event;$('location-column').value=detected.location;
  $('name-column').value=nameKey;$('email-column').value=emailKey;$('mapping').hidden=false;
  remap();toast(`${csv.rows.length} rows imported. Review the column mapping and excluded recipients.`);
  }catch(e){toast(e.message);}finally{$('csv-file').value='';}
 }
-function remap(){audience=buildAudience(csv,$('name-column').value,$('email-column').value);$('consent').checked=false;renderAudience();}
+function remap(){audience=buildAudience(csv,$('name-column').value,$('email-column').value,$('event-column').value,$('location-column').value);$('consent').checked=false;renderAudience();}
 function renderTemplates(){
  $('templates-list').innerHTML=templates.length?templates.map((t,i)=>`<article class="template-tile"><span class="template-symbol">▤</span><h3>${esc(t.name)}</h3><p>${esc(t.format==='html'?'HTML email template · use to preview':t.body)}</p><div class="action-group"><button class="button secondary" data-use="${i}">Use template</button><button class="text-button" data-delete="${i}">Delete</button></div></article>`).join(''):'<div class="empty-state">Write a message in the template editor, then choose “Save template”.</div>';
 }
@@ -185,17 +192,21 @@ document.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()
 document.querySelectorAll('[data-step]').forEach(b=>b.addEventListener('click',()=>goStep(Number(b.dataset.step))));
 $('to-template').onclick=()=>goStep(1);
 $('to-review').onclick=()=>{const issue=personalizationIssues();if(issue){toast(issue);return;}goStep(2);};
-$('download-sample').onclick=()=>download('letterly-sample.csv','name,email\nAlex Morgan,alex@example.com\nPriya Sharma,priya@example.com\n');
+$('download-sample').onclick=()=>download('volunteer-sample.csv','Volunteer Name,Location of the event happend,Event name,gmail\nPriya Sharma,Chennai,Beach Cleanup,priya@example.com\nArun Kumar,Coimbatore,Tree Planting,arun@example.com\n');
 $('drop-zone').onclick=()=>$('csv-file').click();
 $('drop-zone').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('csv-file').click();}};
 $('csv-file').onchange=e=>importCSV(e.target.files[0]);
 for(const event of ['dragenter','dragover'])$('drop-zone').addEventListener(event,e=>{e.preventDefault();$('drop-zone').classList.add('dragging');});
 for(const event of ['dragleave','drop'])$('drop-zone').addEventListener(event,e=>{e.preventDefault();$('drop-zone').classList.remove('dragging');if(event==='drop')importCSV(e.dataTransfer.files[0]);});
-$('name-column').onchange=remap;$('email-column').onchange=remap;
+for(const id of ['name-column','email-column','event-column','location-column'])$(id).onchange=remap;
 $('clear-audience').onclick=()=>{audience=[];csv=null;sample=false;fileName='';deliveries.clear();$('mapping').hidden=true;$('consent').checked=false;renderAudience();};
 $('preview-recipient').onchange=renderPreview;
 for(const id of ['subject','body'])$(id).oninput=()=>{$('consent').checked=false;renderPreview();};
-document.querySelectorAll('[data-insert]').forEach(b=>b.onclick=()=>{const field=$('body');const start=field.selectionStart,end=field.selectionEnd;field.setRangeText('{{'+b.dataset.insert+'}}',start,end,'end');field.focus();$('consent').checked=false;renderPreview();});
+for(const id of ['subject','body'])$(id).addEventListener('focus',()=>{insertionTarget=id;});
+$('merge-fields').onclick=e=>{
+ const button=e.target.closest('[data-insert]');if(!button)return;
+ const field=$(insertionTarget);field.setRangeText('{{'+button.dataset.insert+'}}',field.selectionStart,field.selectionEnd,'end');field.focus();$('consent').checked=false;renderPreview();
+};
 $('upload-template-label').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('template-file').click();}};
 $('template-format').onchange=()=>{$('consent').checked=false;renderPreview();};
 $('template-file').onchange=async e=>{
