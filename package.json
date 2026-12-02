@@ -1,0 +1,21 @@
+{
+  "name": "letterly-mail-merge",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test core.test.mjs providers.test.mjs template.test.mjs ui.test.mjs && node --check dist/app.mjs"
+  },
+  "dependencies": {
+    "@azure/msal-browser": "^4.30.0",
+    "dompurify": "^3.5.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1"
+  },
+  "engines": {
+    "node": "24.x"
+  }
+}
