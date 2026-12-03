@@ -27,10 +27,10 @@ test('permission and rate-limit errors preserve provider details without replayi
  assert.equal(calls,1);assert.equal(result.accepted,false);assert.equal(result.retryAfter,'60');assert.equal(result.status,429);
  await assert.rejects(()=>sendEmail('microsoft','fake-token',message,async()=>{throw Error('Network interrupted');}),/Network interrupted/);
 });
-test('Microsoft configuration uses SPA redirect, organizational authority, and memory cache',()=>{
+test('Microsoft configuration uses SPA redirect, organizational authority, and session cache',()=>{
  const config=microsoftConfig('12345678-1234-1234-1234-123456789abc','organizations','https://example.vercel.app');
  assert.equal(config.auth.redirectUri,'https://example.vercel.app/auth.html');
- assert.equal(config.auth.authority,'https://login.microsoftonline.com/organizations');assert.equal(config.cache.cacheLocation,'memoryStorage');
+ assert.equal(config.auth.authority,'https://login.microsoftonline.com/organizations');assert.equal(config.cache.cacheLocation,'sessionStorage');
  assert.throws(()=>microsoftConfig('bad','organizations','https://example.com'));
  assert.throws(()=>microsoftConfig('12345678-1234-1234-1234-123456789abc','evil.com/path','https://example.com'));
 });

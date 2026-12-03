@@ -56,7 +56,7 @@ export function mergeTemplate(template, data) {
 export function missingFields(template, data) {
   return [...new Set([...template.matchAll(/{{\s*([^{}\r\n]+?)\s*}}/g)].map(m => m[1]))].filter(k => !Object.hasOwn(data, k) || !data[k]);
 }
-export function buildRawMessage(to, subject, body, format = 'text') {
+export function buildRawMessage(to, subject, body, format = 'text', attachments = []) {
   if (!validEmail(to) || /[\r\n]/.test(subject)) throw new Error('Invalid email address or subject.');
   const b64 = str => {
     const bytes = new TextEncoder().encode(str);
@@ -71,6 +71,15 @@ export function buildRawMessage(to, subject, body, format = 'text') {
   }
   if (chunk || !subjectChunks.length) subjectChunks.push(chunk);
   const encodedSubject = subjectChunks.map(s => '=?UTF-8?B?' + b64(s) + '?=').join('\r\n ');
-  const message = 'To: ' + to + '\r\nSubject: ' + encodedSubject + '\r\nMIME-Version: 1.0\r\nContent-Type: ' + (format === 'html' ? 'text/html' : 'text/plain') + '; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' + encodedBody;
+  let content = 'Content-Type: ' + (format === 'html' ? 'text/html' : 'text/plain') + '; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' + encodedBody;
+  if(attachments.length){
+   const boundary='letterly_'+crypto.randomUUID();
+   const parts=attachments.map(a=>{
+    if(!/^[\w.-]+$/.test(a.contentId)||!/^image\/(png|jpeg|gif|webp)$/.test(a.contentType)||! /^[A-Za-z0-9+/=]+$/.test(a.contentBytes))throw Error('Invalid image attachment.');
+    return `Content-Type: ${a.contentType}\r\nContent-ID: <${a.contentId}>\r\nContent-Disposition: inline; filename="image.${a.contentType.split('/')[1]}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${a.contentBytes.match(/.{1,76}/g).join('\r\n')}`;
+   });
+   content=`Content-Type: multipart/related; boundary="${boundary}"\r\n\r\n--${boundary}\r\n${content}\r\n`+parts.map(p=>`--${boundary}\r\n${p}\r\n`).join('')+`--${boundary}--`;
+  }
+  const message = 'To: ' + to + '\r\nSubject: ' + encodedSubject + '\r\nMIME-Version: 1.0\r\n'+content;
   return b64(message).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

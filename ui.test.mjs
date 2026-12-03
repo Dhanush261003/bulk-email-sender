@@ -2,6 +2,9 @@ import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
+import {indexedDB} from 'fake-indexeddb';
+globalThis.indexedDB=indexedDB;
+Object.defineProperty(globalThis.navigator,'locks',{configurable:true,value:{request:async(name,options,fn)=>fn({name})}});
 const dom=new JSDOM(await readFile('dist/index.html','utf8'),{url:'https://letterly.test',pretendToBeVisual:true});
 for(const key of ['window','document','location','localStorage'])globalThis[key]=key==='window'?dom.window:dom.window[key];
 const $=id=>document.getElementById(id),tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -9,8 +12,9 @@ const intervals=[],timers=[],originalInterval=globalThis.setInterval,originalTim
 globalThis.setInterval=(...args)=>{const id=originalInterval(...args);intervals.push(id);return id;};
 globalThis.setTimeout=(...args)=>{const id=originalTimeout(...args);timers.push(id);return id;};
 const requests=[];
-globalThis.fetch=async(url,options)=>{requests.push({url,options});if(url.includes('userinfo'))return Response.json({email:'sender@example.com'});if(url.includes('messages/send'))return Response.json({id:'mock-sent'});throw Error('Unexpected network request: '+url);};
-await import('./dist/app.mjs');
+globalThis.fetch=async(url,options)=>{requests.push({url,options});if(url.includes('/api/mail'))return Response.json({configured:false});if(url.includes('userinfo'))return Response.json({email:'sender@example.com'});if(url.includes('messages/send'))return Response.json({id:'mock-sent'});throw Error('Unexpected network request: '+url);};
+const app=await import('./dist/app.mjs');await app.initialized;
+async function until(predicate){for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>originalTimeout(r,5));}throw Error('UI did not settle');}
 after(()=>{for(const id of intervals)clearInterval(id);for(const id of timers)clearTimeout(id);globalThis.setInterval=originalInterval;globalThis.setTimeout=originalTimeout;dom.window.close();});
 async function upload(id,name,content){Object.defineProperty($(id),'files',{configurable:true,value:[{name,size:content.length,text:async()=>content}]});$(id).dispatchEvent(new dom.window.Event('change'));await tick();await tick();}
 test('CSV + uploaded HTML + Gmail + review/send, and sender switching clears consent',async()=>{
@@ -36,6 +40,7 @@ test('CSV + uploaded HTML + Gmail + review/send, and sender switching clears con
  $('consent').checked=true;$('consent').dispatchEvent(new dom.window.Event('change'));
  $('send-dialog').showModal=()=>{};$('send-campaign').click();assert.match($('confirm-description').textContent,/1 personalized emails.*Gmail/);
  $('send-dialog').returnValue='send';$('send-dialog').dispatchEvent(new dom.window.Event('close'));await tick();await tick();
+ await until(()=>$('send-detail').textContent.includes('1 accepted'));
  const sent=requests.filter(r=>r.url.includes('messages/send'));assert.equal(sent.length,1);
  const mime=Buffer.from(JSON.parse(sent[0].options.body).raw,'base64url').toString('utf8');assert.match(mime,/Content-Type: text\/html/);
  const body=Buffer.from(mime.split('\r\n\r\n')[1],'base64').toString('utf8');assert.match(body,/Alex &lt;Admin&gt;/);assert.doesNotMatch(body,/<script/);
@@ -62,4 +67,36 @@ test('volunteer CSV auto-maps events and personalizes subject, body, and recipie
  assert.equal($('template-warning').hidden,false);assert.match($('template-warning').textContent,/event_location/);
  $('location-column').value='location_of_the_event_happend';$('location-column').dispatchEvent(new dom.window.Event('change'));
  assert.equal($('template-warning').hidden,true);
+});
+
+test('visual controls, CMS fields, image replacement, campaign switching and reload preserve independent drafts',async()=>{
+ $('to-template').click();$('campaign-name').value='Original';$('campaign-name').dispatchEvent(new dom.window.Event('input'));
+ $('editing-mode').value='visual';$('editing-mode').dispatchEvent(new dom.window.Event('change'));
+ assert.equal($('visual-editor').hidden,false);assert.equal($('body').hidden,true);
+ $('block-text').value='Hello {{volunteer_name}} — {{content1}}';$('block-text').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+ const cms=document.querySelector('[data-field="content1"]');cms.value='Campaign content';cms.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+ assert.match($('preview-html').srcdoc,/Hello Priya — Campaign content/);
+ $('block-text').focus();$('block-text').setSelectionRange(0,0);document.querySelector('[data-insert="event_name"]').click();assert.match($('body').value,/{{event_name}}/);
+ $('preview-size').value='mobile';$('preview-size').dispatchEvent(new dom.window.Event('change'));assert.equal($('preview-html').style.width,'360px');
+ $('preview-size').value='desktop';$('preview-size').dispatchEvent(new dom.window.Event('change'));assert.equal($('preview-html').style.width,'600px');
+ const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV4kAAAAASUVORK5CYII=','base64');
+ async function image(name){Object.defineProperty($('asset-file'),'files',{configurable:true,value:[{name,type:'image/png',size:bytes.length,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)}]});$('asset-file').dispatchEvent(new dom.window.Event('change'));await tick();await tick();}
+ await image('Original logo.png');document.querySelector('[data-asset]').click();
+ assert.match($('body').value,/src="cid:/);assert.match($('preview-html').srcdoc,/data:image\/png;base64/);
+ const originalBody=$('body').value,originalId=$('campaign-select').value;
+ $('duplicate-campaign').click();await until(()=>$('campaign-select').options.length===2);
+ assert.notEqual($('campaign-select').value,originalId);
+ $('campaign-name').value='Copy';$('campaign-name').dispatchEvent(new dom.window.Event('input'));
+ await image('Replacement logo.png');document.querySelectorAll('[data-asset]')[1].click();const copyBody=$('body').value;assert.notEqual(copyBody,originalBody);
+ $('campaign-select').value=originalId;$('campaign-select').dispatchEvent(new dom.window.Event('change'));await until(()=>$('campaign-name').value==='Original');assert.equal($('body').value,originalBody);
+ const {openWorkspace}=await import('./dist/workspace.mjs'),store=await openWorkspace();
+ $('save-campaign').click();await until(()=>$('toast').textContent.includes('Campaign saved'));
+ const saved=await store.read();assert.equal(saved.campaigns.length,2);assert.equal(saved.campaigns[0].fields.content1,'Campaign content');assert.equal(saved.campaigns[1].template.body,copyBody);
+ assert.ok(saved.campaigns[0].deliveries.some(([email,d])=>email==='alex@example.com'&&d.status==='Sent'));
+ const refreshed=new JSDOM(await readFile('dist/index.html','utf8'),{url:'https://letterly.test',pretendToBeVisual:true});
+ for(const key of ['window','document','location','localStorage'])globalThis[key]=key==='window'?refreshed.window:refreshed.window[key];
+ const freshApp=await import('./dist/app.mjs?reload-test');await freshApp.initialized;
+ assert.equal(document.getElementById('campaign-name').value,'Original');assert.equal(document.getElementById('body').value,originalBody);assert.match(document.getElementById('preview-html').srcdoc,/Campaign content/);
+ assert.match(document.getElementById('delivery-history').textContent,/alex@example.com/);
+ refreshed.window.close();
 });

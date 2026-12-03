@@ -19,3 +19,7 @@ test('full HTML email documents preserve embedded styling and body content',()=>
  const html=renderMessage({format:'html',body:'<!doctype html><html><head><style>.greeting{color:purple}</style></head><body><p class="greeting">Hello {{name}}</p></body></html>'},{name:'Priya'});
  assert.match(html,/<style>\.greeting\{color:purple\}<\/style>/);assert.match(html,/Hello Priya/);
 });
+test('full document body background, padding and class survive fragment rendering',()=>{
+ const html=renderMessage({format:'html',body:'<!doctype html><html><body class="email" bgcolor="#ffeecc" style="padding:24px"><table><tr><td>Hi</td></tr></table></body></html>'},{});
+ assert.match(html,/class="email"/);assert.match(html,/padding:24px/);assert.match(html,/background-color:#ffeecc/);assert.match(html,/<table>/);
+});
